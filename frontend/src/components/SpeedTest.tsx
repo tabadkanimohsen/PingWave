@@ -41,7 +41,7 @@ const SpeedTest: React.FC = () => {
     (async () => {
       try {
         // پیشنهادی: ipapi.co یا ipinfo.io یا ipwhois.app
-        const geo = await axios.get('https://ipapi.co/json/'); // ساده و بدون api-key
+        const geo = await axios.get('https://ipwhois.app/json/');
         const data = geo.data;
         setLocation({ ip: data.ip, city: data.city, region: data.region, country: data.country_code });
         const lang = countryToLang(data.country_code);
@@ -79,6 +79,28 @@ const SpeedTest: React.FC = () => {
   return (
     <div className="max-w-xl mx-auto mt-12 p-6 bg-white shadow rounded">
       <h1 className="text-2xl font-bold mb-2">{t('title')}</h1>
+// (فقط قسمت مربوط به UI — درون کامپوننت SpeedTest و قبل از دکمه‌ها)
+<div className="flex items-center justify-between mb-4">
+  <div className="flex items-center gap-2">
+    <label className="text-sm text-gray-600">{t('location')}:</label>
+    <div className="text-sm text-gray-700">
+      {location ? `${location.city ? location.city + ', ' : ''}${location.region ? location.region + ', ' : ''}${location.country}${location.ip ? ` — ${location.ip}` : ''}` : '...'}
+    </div>
+  </div>
+
+  <div className="flex items-center gap-2">
+    <select
+      value={i18n.language}
+      onChange={(e) => i18n.changeLanguage(e.target.value)}
+      className="border rounded px-2 py-1 text-sm"
+    >
+      <option value="en">English</option>
+      <option value="fa">فارسی</option>
+      <option value="de">Deutsch</option>
+      <option value="ru">Русский</option>
+    </select>
+  </div>
+</div>
 
       {location && (
         <div className="text-sm text-gray-600 mb-3">
