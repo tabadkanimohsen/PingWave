@@ -22,6 +22,15 @@ const countryToLang = (countryCode: string | null) => {
   return 'en';
 };
 
+const sanitizeHistoryItem = (h: any): Result => {
+  // normalize older/invalid entries
+  const ping = Number(h?.ping) || 0;
+  const download = (h?.download !== undefined && h?.download !== null) ? String(h.download) : 'N/A';
+  const upload = (h?.upload !== undefined && h?.upload !== null) ? String(h.upload) : 'N/A';
+  const at = h?.at || (new Date()).toLocaleString();
+  return { ping, download, upload, at };
+};
+
 const SpeedTest: React.FC = () => {
   const { t, i18n } = useTranslation();
   const [result, setResult] = useState<Result | null>(null);
@@ -32,11 +41,24 @@ const SpeedTest: React.FC = () => {
   const [showLocation, setShowLocation] = useState(false);
 
   useEffect(() => {
+    // load and sanitize history
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) setHistory(JSON.parse(raw));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const clean = parsed.map(sanitizeHistoryItem);
+          setHistory(clean);
+          // overwrite stored history with sanitized version (optional)
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(clean)); } catch(e){/*ignore*/ }
+        } else {
+          // not an array -> clear it
+          localStorage.removeItem(STORAGE_KEY);
+        }
+      }
     } catch (e) {
-      console.warn(e);
+      console.warn('history load failed', e);
+      try { localStorage.removeItem(STORAGE_KEY); } catch(e){/*ignore*/}
     }
 
     if (typeof requestAnimationFrame !== 'undefined') {
@@ -45,21 +67,24 @@ const SpeedTest: React.FC = () => {
       setShowLocation(true);
     }
 
+    // deferred geoip
     const fetchGeo = async () => {
       try {
-        // call backend proxy endpoint instead of third-party directly
-        const geo = await axios.get('/api/geoip', { timeout: 5000 });
-        const data = geo.data || {};
+        const resp = await axios.get('/api/geoip', { timeout: 5000 });
+        const data = resp.data || {};
+        // set partial location even if some fields missing
         setLocation({
-          ip: data.ip,
-          city: data.city,
-          region: data.region,
-          country: data.country_code || data.country,
+          ip: data.ip || data.query || '',
+          city: data.city || data.city_name || '',
+          region: data.region || data.region_name || '',
+          country: data.country_code || data.country || ''
         });
         const lang = countryToLang(data.country_code || data.country || null);
-        try { i18n.changeLanguage(lang); } catch (e) { console.warn('i18n failed', e); }
-      } catch (e) {
-        console.warn('geoip proxy failed', e);
+        try { i18n.changeLanguage(lang); } catch(e){ console.warn('i18n change failed', e); }
+      } catch (err: any) {
+        console.warn('geoip fetch error', err?.message || err);
+        // try a fallback public service if desired (still via backend ideally)
+        // keep location as null — UI will show '...'
       }
     };
 
@@ -81,17 +106,19 @@ const SpeedTest: React.FC = () => {
     setLoading(true); setError(null); setResult(null);
     try {
       const res = await axios.get('/api/test');
+      const raw = res.data || {};
+      // sanitize result fields defensively
       const data: Result = {
-        ping: Number(res.data.ping),
-        download: String(res.data.download),
-        upload: String(res.data.upload),
+        ping: Number(raw.ping) || 0,
+        download: raw.download !== undefined && raw.download !== null ? String(raw.download) : 'N/A',
+        upload: raw.upload !== undefined && raw.upload !== null ? String(raw.upload) : 'N/A',
         at: nowString(),
       };
       setResult(data);
       setHistory(prev => [data, ...prev].slice(0, 50));
     } catch (err: any) {
-      console.error(err);
-      setError(t('errorConnect'));
+      console.error('startTest error', err);
+      setError(t('errorConnect') || 'Connection error');
     } finally { setLoading(false); }
   };
 
@@ -108,7 +135,7 @@ const SpeedTest: React.FC = () => {
     const country = location.country || '';
     const prefix = parts.join(', ');
     const comma = prefix && country ? ', ' : '';
-    return `${prefix}${comma}${country}${location.ip ? ` — ${location.ip}` : ''}`;
+    return `${prefix}${comma}${country}${location.ip ? ` — ${location.ip}` : ''}` || '...';
   };
 
   return (
